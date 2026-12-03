@@ -31,8 +31,8 @@ pub const TEMP_DIR_NAME: &str = "_temp_ncaa_repo";
 /// textures or users on slow connections.
 pub const CHUNK_MAX_BLOBS: usize = 500;
 
-/// Command-line budget for the folder arguments of one chunk. Windows limits
-/// `cmd.exe` command lines to 8191 characters, including the git path.
+/// Command-line budget for the folder arguments of one chunk, kept well under
+/// the Windows command-line limit together with the git path.
 pub const CHUNK_MAX_ARG_CHARS: usize = 6000;
 
 /// User-Agent sent with GitHub requests, derived from APP_TITLE
