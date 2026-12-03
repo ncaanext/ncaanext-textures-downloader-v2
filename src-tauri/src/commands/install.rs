@@ -1,4 +1,5 @@
 use super::chunking::{self, Chunk};
+use super::host_process::host_command;
 use super::power::KeepAwake;
 use crate::config::{
     CHUNK_MAX_ARG_CHARS, CHUNK_MAX_BLOBS, REPO_URL, SLUS_FOLDER, SPARSE_PATH, TEMP_DIR_NAME,
@@ -33,7 +34,7 @@ pub fn cleanup_processes() {
             #[cfg(not(target_os = "windows"))]
             {
                 // On Unix, kill the process group
-                let _ = Command::new("kill")
+                let _ = host_command("kill")
                     .args(["-9", &pid.to_string()])
                     .output();
             }
@@ -81,7 +82,7 @@ fn get_git_path() -> Result<String, String> {
         }
 
         // Fall back to system git
-        if Command::new("git").arg("--version").output().is_ok() {
+        if host_command("git").arg("--version").output().is_ok() {
             return Ok("git".to_string());
         }
 
@@ -106,7 +107,7 @@ fn get_git_path() -> Result<String, String> {
     #[cfg(not(target_os = "windows"))]
     {
         // On macOS/Linux, check for system git
-        if Command::new("git").arg("--version").output().is_ok() {
+        if host_command("git").arg("--version").output().is_ok() {
             return Ok("git".to_string());
         }
 
@@ -311,7 +312,7 @@ fn run_git_with_pty(
     {
         Ok(child) => (child, true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let child = Command::new(git_path)
+            let child = host_command(git_path)
                 .args(args)
                 .current_dir(working_dir)
                 .stdin(Stdio::null())
@@ -353,7 +354,7 @@ fn run_git_with_pty(
 /// arguments.
 #[cfg(target_os = "macos")]
 fn pty_command(git_path: &str, args: &[&str]) -> Command {
-    let mut cmd = Command::new("script");
+    let mut cmd = host_command("script");
     cmd.args(["-q", "/dev/null", git_path]).args(args);
     cmd
 }
@@ -369,15 +370,14 @@ fn pty_command(git_path: &str, args: &[&str]) -> Command {
         .map(|arg| format!("'{}'", arg.replace('\'', "'\\''")))
         .collect::<Vec<_>>()
         .join(" ");
-    let mut cmd = Command::new("script");
+    let mut cmd = host_command("script");
     cmd.args(["-q", "-e", "-c", &line, "/dev/null"]).env("SHELL", "/bin/sh");
     cmd
 }
 
 /// Quote an argument for the ConPTY command line. Anything beyond a plain set
-/// of characters is quoted, since the command may run through `cmd.exe /c`,
-/// where unquoted `&`, `(` and `)` (common in texture folder names) are
-/// operators. Paths never contain `"` on Windows.
+/// of characters is quoted so that spaces don't split it into several
+/// arguments. Paths never contain `"` on Windows.
 #[cfg(target_os = "windows")]
 fn quote_arg(arg: &str) -> String {
     let plain = !arg.is_empty()
@@ -403,7 +403,6 @@ fn run_git_with_pty(
     detect_stages: bool,
     percent_range: Option<(u32, u32)>,
 ) -> Result<(bool, String), String> {
-    use conpty::spawn;
     use std::io::Read as _;
 
     let working_dir_str = working_dir.to_string_lossy().to_string();
@@ -434,17 +433,18 @@ fn run_git_with_pty(
         v
     };
 
-    // Build command line - use cmd.exe /c wrapper when path has spaces
-    // ConPTY doesn't handle quoted executable paths correctly
-    let command_line = if git_path.contains(' ') {
-        format!("cmd.exe /c \"\"{}\" {}\"", git_path, full_args.join(" "))
-    } else {
-        format!("{} {}", git_path, full_args.join(" "))
-    };
+    // Start git directly rather than through conpty::spawn, which runs the
+    // command through `cmd /C`. cmd treats `&` as a command separator, and its
+    // quote handling (stripping the first and last quote of the line) can leave
+    // a quoted folder like "Texas A&M" outside quotes, splitting the command.
+    // Without cmd, the line only has to follow Windows argument quoting.
+    let command_line = format!("\"{}\" {}", git_path, full_args.join(" "));
+    let mut command = std::process::Command::new(format!("\"{}\"", git_path));
+    command.args(&full_args);
 
     // Spawn process using ConPTY (Windows Pseudo Console)
     // This makes git think it's connected to a real terminal
-    let mut proc = spawn(&command_line)
+    let mut proc = conpty::Process::spawn(command)
         .map_err(|e| format!("Failed to spawn process with ConPTY: {}", e))?;
 
     // Track the PID so we can kill it if the app closes
@@ -568,7 +568,7 @@ fn emit_progress(window: &Window, stage: &str, message: &str, percent: Option<u3
 
 /// Run git without a PTY and capture stdout. Ok only when git succeeds.
 fn git_capture(git_path: &str, working_dir: &PathBuf, args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut cmd = Command::new(git_path);
+    let mut cmd = host_command(git_path);
     cmd.arg("-C").arg(working_dir).args(args);
     #[cfg(target_os = "windows")]
     {

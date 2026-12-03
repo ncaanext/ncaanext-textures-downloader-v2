@@ -119,7 +119,7 @@ mod imp {
     #[cfg(target_os = "macos")]
     fn candidates(_reason: &str, pid: &str) -> Vec<Command> {
         // -d display, -i idle, -m disk, -s system (on AC power); -w exit with the app
-        let mut cmd = Command::new("caffeinate");
+        let mut cmd = crate::commands::host_process::host_command("caffeinate");
         cmd.args(["-dims", "-w", pid]);
         vec![cmd]
     }
@@ -131,7 +131,7 @@ mod imp {
         ["idle:sleep", "idle"]
             .into_iter()
             .map(|what| {
-                let mut cmd = Command::new("systemd-inhibit");
+                let mut cmd = crate::commands::host_process::host_command("systemd-inhibit");
                 cmd.args([
                     &format!("--what={}", what),
                     &format!("--who={}", crate::config::APP_TITLE),
@@ -150,7 +150,7 @@ mod imp {
     impl Drop for Guard {
         fn drop(&mut self) {
             // Signal the whole group so the inhibitor's child goes too
-            let _ = Command::new("kill")
+            let _ = crate::commands::host_process::host_command("kill")
                 .args(["-TERM", "--", &format!("-{}", self.child.id())])
                 .status();
             let _ = self.child.wait();

@@ -1,6 +1,7 @@
 pub mod app_info;
 mod chunking;
 mod download;
+mod host_process;
 pub mod filesystem;
 pub mod install;
 mod power;
